@@ -1,0 +1,141 @@
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QLabel, QLineEdit, QPushButton,
+    QGridLayout, QTableWidget, QTableWidgetItem, QMessageBox
+)
+from PyQt6.QtCore import Qt
+from decimal import Decimal, ROUND_HALF_UP
+import sys
+
+
+def fmt_money(x):
+    
+    d = Decimal(x).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    s = f"{d:,.2f}".replace(",", " ")
+    return f"{s} ₽"
+
+
+class CreditCalculator(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.init_ui()
+
+    def init_ui(self):
+        self.setWindowTitle("Кредитный калькулятор")
+        self.setFixedSize(700, 750)
+
+        layout = QGridLayout()
+        layout.setSpacing(10)
+
+
+        layout.addWidget(QLabel("<b>Кредитный калькулятор</b>"), 0, 0, 1, 2, Qt.AlignmentFlag.AlignHCenter)
+
+        layout.addWidget(QLabel("Сумма кредита ₽:"), 1, 0)
+        self.sum_edit = QLineEdit()
+        self.sum_edit.setPlaceholderText("например, 1000000")
+        layout.addWidget(self.sum_edit, 1, 1)
+
+        layout.addWidget(QLabel("Годовая ставка, %:"), 2, 0)
+        self.rate_edit = QLineEdit()
+        self.rate_edit.setPlaceholderText("например, 10")
+        layout.addWidget(self.rate_edit, 2, 1)
+
+        layout.addWidget(QLabel("Срок, лет:"), 3, 0)
+        self.years_edit = QLineEdit()
+        self.years_edit.setPlaceholderText("например, 5")
+        layout.addWidget(self.years_edit, 3, 1)
+
+
+        self.calc_button = QPushButton("Рассчитать")
+        self.calc_button.clicked.connect(self.calculate)
+        layout.addWidget(self.calc_button, 4, 0, 1, 2)
+
+
+        layout.addWidget(QLabel("<b>Результаты расчёта</b>"), 5, 0, 1, 2)
+
+        layout.addWidget(QLabel("Ежемесячный платёж:"), 6, 0)
+        self.monthly_edit = QLineEdit()
+        self.monthly_edit.setReadOnly(True)
+        layout.addWidget(self.monthly_edit, 6, 1)
+
+        layout.addWidget(QLabel("Общая сумма выплат:"), 7, 0)
+        self.total_edit = QLineEdit()
+        self.total_edit.setReadOnly(True)
+        layout.addWidget(self.total_edit, 7, 1)
+
+        layout.addWidget(QLabel("Переплата по кредиту:"), 8, 0)
+        self.overpay_edit = QLineEdit()
+        self.overpay_edit.setReadOnly(True)
+        layout.addWidget(self.overpay_edit, 8, 1)
+
+
+        layout.addWidget(QLabel("График платежей (первые 12 мес.):"), 9, 0, 1, 2)
+
+        self.table = QTableWidget(12, 5)
+        self.table.setHorizontalHeaderLabels(["Месяц", "Платёж", "Проценты", "Тело", "Остаток"])
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.verticalHeader().setVisible(False)
+        layout.addWidget(self.table, 10, 0, 1, 2)
+
+
+        self.setLayout(layout)
+
+    def calculate(self):
+
+        self.table.clearContents()
+
+        try:
+            S = Decimal(self.sum_edit.text().replace(" ", "").replace(",", "."))
+            rate = Decimal(self.rate_edit.text().replace(",", "."))
+            years = Decimal(self.years_edit.text().replace(",", "."))
+        except:
+            QMessageBox.warning(self, "Ошибка", "Введите корректные числовые значения.")
+            return
+
+        if S <= 0 or rate <= 0 or years <= 0:
+            QMessageBox.warning(self, "Ошибка", "Все значения должны быть положительными.")
+            return
+
+        months = int((years * Decimal(12)).to_integral_value(rounding=ROUND_HALF_UP))
+        i = rate / Decimal(12 * 100)
+
+
+        if i == 0:
+            monthly_payment = S / months
+        else:
+            monthly_payment = S * i / (1 - (1 + i) ** (-months))
+
+        monthly_payment = monthly_payment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        total_payment = (monthly_payment * months).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        overpayment = (total_payment - S).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        
+        self.monthly_edit.setText(fmt_money(monthly_payment))
+        self.total_edit.setText(fmt_money(total_payment))
+        self.overpay_edit.setText(fmt_money(overpayment))
+
+      
+        balance = S
+        for m in range(1, min(months, 12) + 1):
+            interest_part = (balance * i).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            principal_part = (monthly_payment - interest_part).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            balance = (balance - principal_part).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+            self.table.setItem(m - 1, 0, QTableWidgetItem(str(m)))
+            self.table.setItem(m - 1, 1, QTableWidgetItem(fmt_money(monthly_payment)))
+            self.table.setItem(m - 1, 2, QTableWidgetItem(fmt_money(interest_part)))
+            self.table.setItem(m - 1, 3, QTableWidgetItem(fmt_money(principal_part)))
+            self.table.setItem(m - 1, 4, QTableWidgetItem(fmt_money(balance if balance > 0 else 0)))
+
+       
+        for r in range(months, 12):
+            for c in range(5):
+                self.table.setItem(r, c, QTableWidgetItem(""))
+
+        QMessageBox.information(self, "Готово", "Расчёт завершён.")
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = CreditCalculator()
+    window.show()
+    sys.exit(app.exec())
